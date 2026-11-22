@@ -582,8 +582,9 @@ class EmployeeResponse(BaseModel):
     role: RoleResponse
     created_at: datetime
     updated_at: datetime
-    is_active: bool
+    is_activated: bool
     is_blocked: bool
+    has_invitation: bool
 
 
 class EmployeeInviteResponse(BaseModel):

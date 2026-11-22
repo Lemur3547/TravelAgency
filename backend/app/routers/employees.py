@@ -89,7 +89,8 @@ def register_employee(
     employee = models.Employee(
         **employee_data.model_dump(),
         invite_token=hashlib.sha256(invite_token.encode("utf-8")).hexdigest(),
-        is_active=False,
+        is_activated=False,
+        is_blocked=False,
     )
     db.add(employee)
     try:
@@ -106,6 +107,99 @@ def register_employee(
         "employee": employee,
         "activation_url": _build_activation_url(invite_token),
     }
+
+
+@router.post("/employees/{employee_id}/revoke-invite", response_model=schemas.EmployeeResponse)
+def revoke_employee_invite(
+    employee_id: int,
+    registrar: models.Employee = Depends(require_roles(*_REGISTRAR_ROLES)),
+    db: Session = Depends(get_db),
+):
+    employee = (
+        db.query(models.Employee)
+        .options(joinedload(models.Employee.role))
+        .filter(models.Employee.id == employee_id)
+        .first()
+    )
+    if employee is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
+    if employee.is_activated:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя отозвать приглашение активированного сотрудника",
+        )
+    if employee.invite_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Приглашение для сотрудника отсутствует",
+        )
+
+    updated = db.execute(
+        update(models.Employee)
+        .where(
+            models.Employee.id == employee_id,
+            models.Employee.is_activated.is_(False),
+            models.Employee.invite_token.is_not(None),
+        )
+        .values(invite_token=None)
+    )
+    if updated.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Не удалось отозвать приглашение",
+        )
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+@router.delete("/employees/{employee_id}", response_model=schemas.EmployeeResponse)
+def delete_employee(
+    employee_id: int,
+    registrar: models.Employee = Depends(require_roles(*_REGISTRAR_ROLES)),
+    db: Session = Depends(get_db),
+):
+    employee = (
+        db.query(models.Employee)
+        .options(joinedload(models.Employee.role))
+        .filter(models.Employee.id == employee_id)
+        .first()
+    )
+    if employee is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Сотрудник не найден")
+    if employee_id == registrar.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя удалить собственную учетную запись",
+        )
+    if employee.is_activated:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Можно удалить только неактивированного сотрудника",
+        )
+    if (
+        db.query(models.EmployeeRefreshSession.id)
+        .filter(models.EmployeeRefreshSession.employee_id == employee_id)
+        .first()
+        is not None
+        or db.query(models.ClientRequest.id)
+        .filter(models.ClientRequest.employee_id == employee_id)
+        .first()
+        is not None
+        or db.query(models.Order.id)
+        .filter(models.Order.employee_id == employee_id)
+        .first()
+        is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя удалить сотрудника: с ним связаны другие записи",
+        )
+
+    db.delete(employee)
+    db.commit()
+    return employee
 
 
 @router.post(
@@ -128,18 +222,17 @@ def regenerate_activation_link(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Сотрудник не найден",
         )
-    if employee.is_active:
+    if employee.is_activated:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Нельзя создать ссылку для уже активированного сотрудника",
         )
-
     invite_token = secrets.token_urlsafe(32)
     updated = db.execute(
         update(models.Employee)
         .where(
             models.Employee.id == employee_id,
-            models.Employee.is_active.is_(False),
+            models.Employee.is_activated.is_(False),
         )
         .values(
             invite_token=hashlib.sha256(invite_token.encode("utf-8")).hexdigest(),
@@ -189,6 +282,16 @@ def block_employee(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Учетную запись директора нельзя заблокировать",
         )
+    if not employee.is_activated:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя заблокировать неактивированного сотрудника",
+        )
+    if employee.is_blocked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Сотрудник уже заблокирован",
+        )
     employee_level = _ROLE_HIERARCHY.get(employee.role.slug)
     registrar_level = _ROLE_HIERARCHY.get(registrar.role.slug)
     if (
@@ -204,13 +307,86 @@ def block_employee(
     db.execute(
         update(models.Employee)
         .where(models.Employee.id == employee_id)
-        .values(is_active=False, invite_token=None)
+        .values(is_blocked=True)
     )
     (
         db.query(models.EmployeeRefreshSession)
         .filter(models.EmployeeRefreshSession.employee_id == employee_id)
         .delete(synchronize_session=False)
     )
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+@router.post(
+    "/employees/{employee_id}/unblock",
+    response_model=schemas.EmployeeResponse,
+)
+def unblock_employee(
+    employee_id: int,
+    registrar: models.Employee = Depends(require_roles(*_REGISTRAR_ROLES)),
+    db: Session = Depends(get_db),
+):
+    employee = (
+        db.query(models.Employee)
+        .options(joinedload(models.Employee.role))
+        .filter(models.Employee.id == employee_id)
+        .first()
+    )
+    if employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Сотрудник не найден",
+        )
+    if employee_id == registrar.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя разблокировать собственную учетную запись",
+        )
+    if employee.role.slug == "director":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Учетную запись директора нельзя разблокировать",
+        )
+    if not employee.is_activated:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя разблокировать неактивированного сотрудника",
+        )
+    if not employee.is_blocked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Сотрудник не заблокирован",
+        )
+
+    employee_level = _ROLE_HIERARCHY.get(employee.role.slug)
+    registrar_level = _ROLE_HIERARCHY.get(registrar.role.slug)
+    if (
+        employee_level is None
+        or registrar_level is None
+        or employee_level >= registrar_level
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Нельзя разблокировать сотрудника с равной или более высокой ролью",
+        )
+
+    updated = db.execute(
+        update(models.Employee)
+        .where(
+            models.Employee.id == employee_id,
+            models.Employee.is_activated.is_(True),
+            models.Employee.is_blocked.is_(True),
+        )
+        .values(is_blocked=False)
+    )
+    if updated.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Сотрудник уже активен или не заблокирован",
+        )
     db.commit()
     db.refresh(employee)
     return employee

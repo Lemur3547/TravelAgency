@@ -96,12 +96,13 @@ class Employee(Base):
         default=lambda: datetime.datetime.now(datetime.timezone.utc),
         onupdate=lambda: datetime.datetime.now(datetime.timezone.utc),
     )
-    is_active = Column(Boolean, nullable=False, default=False)
+    is_activated = Column(Boolean, nullable=False, default=False)
+    is_blocked = Column(Boolean, nullable=False, default=False)
     invite_token = Column(String(64), nullable=True, unique=True)
 
     @property
-    def is_blocked(self):
-        return not self.is_active and self.invite_token is None
+    def has_invitation(self) -> bool:
+        return not self.is_activated and self.invite_token is not None
 
     role = relationship("Role", back_populates="employees")
     refresh_sessions = relationship(

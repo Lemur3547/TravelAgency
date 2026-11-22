@@ -166,7 +166,8 @@ def _has_open_session(request: Request, db: Session) -> bool:
                 if (
                     isinstance(session_id, str)
                     and employee is not None
-                    and employee.is_active
+                    and employee.is_activated
+                    and not employee.is_blocked
                     and get_active_refresh_session(db, employee_id, session_id)
                     is not None
                 ):
@@ -195,7 +196,12 @@ def _has_open_session(request: Request, db: Session) -> bool:
         .first()
     )
     employee = db.get(models.Employee, employee_id)
-    if refresh_session is None or employee is None or not employee.is_active:
+    if (
+        refresh_session is None
+        or employee is None
+        or not employee.is_activated
+        or employee.is_blocked
+    ):
         return False
 
     expires_at = refresh_session.expires_at
@@ -224,7 +230,7 @@ def _renew_from_access_token(
         return None
 
     employee = db.get(models.Employee, employee_id)
-    if employee is None or not employee.is_active:
+    if employee is None or not employee.is_activated or employee.is_blocked:
         return None
     refresh_session = get_active_refresh_session(db, employee_id, session_id)
     if refresh_session is None:
@@ -283,7 +289,8 @@ def setup_director(
         role_id=director_role.id,
         password=hash_password(request_data.password),
         invite_token=None,
-        is_active=True,
+        is_activated=True,
+        is_blocked=False,
     )
     db.add(employee)
     try:
@@ -330,7 +337,12 @@ def login(
         credentials.password,
         employee.password if employee is not None else None,
     )
-    if employee is None or not employee.is_active or not valid_password:
+    if (
+        employee is None
+        or not employee.is_activated
+        or employee.is_blocked
+        or not valid_password
+    ):
         raise _unauthorized()
 
     access_token, refresh_token = _issue_auth_tokens(db, employee)
@@ -348,7 +360,7 @@ def inspect_activation_link(
         db.query(models.Employee)
         .filter(
             models.Employee.invite_token == token_digest,
-            models.Employee.is_active.is_(False),
+            models.Employee.is_activated.is_(False),
         )
         .first()
     )
@@ -376,7 +388,7 @@ def activate_account(
         .filter(models.Employee.invite_token == token_digest)
         .first()
     )
-    if employee is None or employee.is_active:
+    if employee is None or employee.is_activated:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ссылка активации недействительна или уже использована",
@@ -388,12 +400,13 @@ def activate_account(
         .where(
             models.Employee.id == employee_id,
             models.Employee.invite_token == token_digest,
-            models.Employee.is_active.is_(False),
+            models.Employee.is_activated.is_(False),
         )
         .values(
             password=hash_password(request_data.password),
             invite_token=None,
-            is_active=True,
+            is_activated=True,
+            is_blocked=False,
             updated_at=datetime.now(timezone.utc),
         )
     )
@@ -459,7 +472,8 @@ def refresh_authentication(
     if (
         refresh_session is None
         or employee is None
-        or not employee.is_active
+        or not employee.is_activated
+        or employee.is_blocked
         or expires_at <= datetime.now(timezone.utc)
     ):
         _revoke_employee_sessions(db, employee_id)

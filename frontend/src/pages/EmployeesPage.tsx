@@ -17,10 +17,12 @@ import {
 } from 'antd';
 import {
   CopyOutlined,
+  DeleteOutlined,
   LockOutlined,
   MoreOutlined,
   PlusOutlined,
   ReloadOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { PhoneInput } from '../components/PhoneInput';
@@ -45,8 +47,9 @@ interface EmployeeRecord {
   role: EmployeeRole;
   created_at: string;
   updated_at: string;
-  is_active: boolean;
+  is_activated: boolean;
   is_blocked: boolean;
+  has_invitation: boolean;
 }
 
 interface EmployeeFormValues {
@@ -117,8 +120,9 @@ function isEmployeeRecord(value: unknown): value is EmployeeRecord {
     isRole(employee.role) &&
     typeof employee.created_at === 'string' &&
     typeof employee.updated_at === 'string' &&
-    typeof employee.is_active === 'boolean' &&
-    typeof employee.is_blocked === 'boolean'
+    typeof employee.is_activated === 'boolean' &&
+    typeof employee.is_blocked === 'boolean' &&
+    typeof employee.has_invitation === 'boolean'
   );
 }
 
@@ -305,6 +309,11 @@ function EmployeesPage() {
         throw new Error('Сервер вернул некорректные данные приглашения');
       }
 
+      setEmployees((current) =>
+        current.map((item) =>
+          item.id === result.employee.id ? result.employee : item,
+        ),
+      );
       setActivationUrls((current) => ({
         ...current,
         [result.employee.id]: result.activation_url,
@@ -322,6 +331,63 @@ function EmployeesPage() {
     }
   }
 
+  async function revokeInvite(employee: EmployeeRecord) {
+    setBlockingEmployeeId(employee.id);
+    try {
+      const response = await apiFetch(
+        `/api/admin/employees/${employee.id}/revoke-invite`,
+        { method: 'POST' },
+      );
+      if (!response.ok) {
+        throw await getResponseError(response, 'Не удалось отозвать приглашение');
+      }
+      const result: unknown = await response.json();
+      if (!isEmployeeRecord(result)) {
+        throw new Error('Сервер вернул некорректные данные сотрудника');
+      }
+      setEmployees((current) =>
+        current.map((item) => item.id === result.id ? result : item),
+      );
+      setActivationUrls((current) => {
+        const next = { ...current };
+        delete next[result.id];
+        return next;
+      });
+      messageApi.success('Приглашение отозвано');
+    } catch (revokeError) {
+      messageApi.error(
+        revokeError instanceof Error
+          ? revokeError.message
+          : 'Не удалось отозвать приглашение',
+      );
+    } finally {
+      setBlockingEmployeeId(null);
+    }
+  }
+
+  async function deleteEmployee(employee: EmployeeRecord) {
+    setBlockingEmployeeId(employee.id);
+    try {
+      const response = await apiFetch(
+        `/api/admin/employees/${employee.id}`,
+        { method: 'DELETE' },
+      );
+      if (!response.ok) {
+        throw await getResponseError(response, 'Не удалось удалить сотрудника');
+      }
+      setEmployees((current) => current.filter((item) => item.id !== employee.id));
+      messageApi.success('Сотрудник удален');
+    } catch (deleteError) {
+      messageApi.error(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'Не удалось удалить сотрудника',
+      );
+    } finally {
+      setBlockingEmployeeId(null);
+    }
+  }
+
   async function blockEmployee(employee: EmployeeRecord) {
     setBlockingEmployeeId(employee.id);
     try {
@@ -334,7 +400,7 @@ function EmployeesPage() {
       }
 
       const result: unknown = await response.json();
-      if (!isEmployeeRecord(result) || !result.is_blocked) {
+      if (!isEmployeeRecord(result) || !result.is_activated || !result.is_blocked) {
         throw new Error('Сервер вернул некорректный статус сотрудника');
       }
 
@@ -358,6 +424,37 @@ function EmployeesPage() {
     }
   }
 
+  async function unblockEmployee(employee: EmployeeRecord) {
+    setBlockingEmployeeId(employee.id);
+    try {
+      const response = await apiFetch(
+        `/api/admin/employees/${employee.id}/unblock`,
+        { method: 'POST' },
+      );
+      if (!response.ok) {
+        throw await getResponseError(response, 'Не удалось разблокировать сотрудника');
+      }
+
+      const result: unknown = await response.json();
+      if (!isEmployeeRecord(result) || !result.is_activated || result.is_blocked) {
+        throw new Error('Сервер вернул некорректный статус сотрудника');
+      }
+
+      setEmployees((current) =>
+        current.map((item) => item.id === result.id ? result : item),
+      );
+      messageApi.success('Сотрудник разблокирован');
+    } catch (unblockError) {
+      messageApi.error(
+        unblockError instanceof Error
+          ? unblockError.message
+          : 'Не удалось разблокировать сотрудника',
+      );
+    } finally {
+      setBlockingEmployeeId(null);
+    }
+  }
+
   function confirmBlockEmployee(employee: EmployeeRecord) {
     Modal.confirm({
       title: 'Заблокировать сотрудника?',
@@ -366,6 +463,38 @@ function EmployeesPage() {
       cancelText: 'Отмена',
       okButtonProps: { danger: true },
       onOk: () => blockEmployee(employee),
+    });
+  }
+
+  function confirmUnblockEmployee(employee: EmployeeRecord) {
+    Modal.confirm({
+      title: 'Разблокировать сотрудника?',
+      content: `${employee.last_name} ${employee.first_name} снова сможет войти в систему со своим текущим паролем.`,
+      okText: 'Разблокировать',
+      cancelText: 'Отмена',
+      onOk: () => unblockEmployee(employee),
+    });
+  }
+
+  function confirmRevokeInvite(employee: EmployeeRecord) {
+    Modal.confirm({
+      title: 'Отозвать приглашение?',
+      content: `${employee.last_name} ${employee.first_name} больше не сможет использовать текущую ссылку активации.`,
+      okText: 'Отозвать',
+      cancelText: 'Отмена',
+      okButtonProps: { danger: true },
+      onOk: () => revokeInvite(employee),
+    });
+  }
+
+  function confirmDeleteEmployee(employee: EmployeeRecord) {
+    Modal.confirm({
+      title: 'Удалить сотрудника?',
+      content: `${employee.last_name} ${employee.first_name} будет удален, если у него нет связанных записей.`,
+      okText: 'Удалить',
+      cancelText: 'Отмена',
+      okButtonProps: { danger: true },
+      onOk: () => deleteEmployee(employee),
     });
   }
 
@@ -407,18 +536,20 @@ function EmployeesPage() {
     { title: 'Роль', dataIndex: ['role', 'name'], key: 'role', width: 170 },
     { title: 'Логин', dataIndex: 'login', key: 'login', width: 150 },
     { title: 'Электронная почта', dataIndex: 'email', key: 'email', width: 230 },
-    { title: 'Телефон', dataIndex: 'phone', key: 'phone', width: 180 },
+    { title: 'Телефон', dataIndex: 'phone', key: 'phone', width: 150 },
     {
       title: 'Статус',
-      dataIndex: 'is_active',
+      dataIndex: 'is_activated',
       key: 'status',
-      width: 140,
+      width: 170,
       render: (_: boolean, employee) =>
         employee.is_blocked
           ? <Tag color="error">Заблокирован</Tag>
-          : employee.is_active
+          : employee.is_activated
             ? <Tag color="success">Активен</Tag>
-            : <Tag color="default">Ожидает активации</Tag>,
+            : employee.has_invitation
+              ? <Tag color="default">Ожидает активации</Tag>
+              : <Tag color="default">Приглашение отозвано</Tag>,
     },
     {
       title: 'Зарегистрирован',
@@ -433,7 +564,7 @@ function EmployeesPage() {
       width: 220,
       render: (_, employee) => {
         const url = activationUrls[employee.id];
-        return !employee.is_active && !employee.is_blocked ? (
+        return !employee.is_activated && employee.has_invitation ? (
           url ? (
             <Space size="small">
               <Typography.Link
@@ -474,21 +605,54 @@ function EmployeesPage() {
       key: 'actions',
       width: 90,
       render: (_, employee) =>
-        !employee.is_blocked && canBlockEmployee(employee) ? (
+        canBlockEmployee(employee) ? (
           <Dropdown
             trigger={['click']}
             menu={{
-              items: [
-                {
-                  key: 'block',
-                  label: 'Заблокировать',
-                  icon: <LockOutlined />,
-                  danger: true,
-                  disabled: blockingEmployeeId !== null,
-                },
-              ],
+              items: !employee.is_activated
+                ? [
+                    ...(employee.has_invitation
+                      ? [{
+                          key: 'revoke-invite',
+                          label: 'Отозвать приглашение',
+                          icon: <LockOutlined />,
+                          danger: true,
+                          disabled: blockingEmployeeId !== null,
+                        }]
+                      : [{
+                          key: 'create-invite',
+                          label: 'Создать приглашение',
+                          icon: <ReloadOutlined />,
+                          disabled: regeneratingEmployeeId !== null,
+                        }]),
+                    {
+                      key: 'delete',
+                      label: 'Удалить',
+                      icon: <DeleteOutlined />,
+                      danger: true,
+                      disabled: blockingEmployeeId !== null,
+                    },
+                  ]
+                : employee.is_blocked
+                  ? [{
+                      key: 'unblock',
+                      label: 'Разблокировать',
+                      icon: <UnlockOutlined />,
+                      disabled: blockingEmployeeId !== null,
+                    }]
+                  : [{
+                      key: 'block',
+                      label: 'Заблокировать',
+                      icon: <LockOutlined />,
+                      danger: true,
+                      disabled: blockingEmployeeId !== null,
+                    }],
               onClick: ({ key }) => {
                 if (key === 'block') confirmBlockEmployee(employee);
+                if (key === 'unblock') confirmUnblockEmployee(employee);
+                if (key === 'revoke-invite') confirmRevokeInvite(employee);
+                if (key === 'create-invite') void regenerateInvite(employee);
+                if (key === 'delete') confirmDeleteEmployee(employee);
               },
             }}
           >

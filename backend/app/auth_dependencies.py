@@ -65,7 +65,8 @@ def get_current_employee(
     employee = db.get(models.Employee, employee_id)
     if (
         employee is None
-        or not employee.is_active
+        or not employee.is_activated
+        or employee.is_blocked
         or get_active_refresh_session(db, employee_id, session_id) is None
     ):
         raise HTTPException(
