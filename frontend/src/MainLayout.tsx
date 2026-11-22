@@ -174,7 +174,6 @@ function MainLayout({
       {contextHolder}
       {/* Боковая панель (Меню) */}
       <Sider
-        width={300}
         theme="light"
         style={{
           position: 'fixed',
@@ -255,7 +254,7 @@ function MainLayout({
                   ? `${employee.last_name} ${employee.first_name}`
                   : 'Загрузка...'}
               </Typography.Text>
-              <Typography.Text type="secondary" ellipsis title={employee?.role.name}>
+              <Typography.Text type="secondary" title={employee?.role.name}>
                 {employee?.role.name ?? ''}
               </Typography.Text>
             </div>
@@ -265,9 +264,8 @@ function MainLayout({
                 items: [
                   {
                     key: 'logout',
-                    label: 'Выход',
+                    label: 'Выйти',
                     icon: <LogoutOutlined />,
-                    danger: true,
                   },
                 ],
                 onClick: ({ key }) => {
@@ -286,7 +284,7 @@ function MainLayout({
       </Sider>
 
       {/* Рабочая область (Content) */}
-      <Content style={{ margin: '24px 16px 0 316px', minWidth: 0 }}>
+      <Content style={{ margin: '24px 16px 0 216px', minWidth: 0 }}>
         <div
           style={{
             padding: 24,

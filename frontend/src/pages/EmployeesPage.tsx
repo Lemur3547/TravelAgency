@@ -434,19 +434,25 @@ function EmployeesPage() {
       render: (_, employee) => {
         const url = activationUrls[employee.id];
         return !employee.is_active && !employee.is_blocked ? (
-          <Space>
-            {url && (
-              <>
-                <Typography.Link href={url} target="_blank" rel="noreferrer">
-                  Открыть
-                </Typography.Link>
-                <Button
-                  aria-label={`Скопировать ссылку для ${employee.last_name} ${employee.first_name}`}
-                  icon={<CopyOutlined />}
-                  onClick={() => void copyInvite(url)}
-                />
-              </>
-            )}
+          url ? (
+            <Space size="small">
+              <Typography.Link
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                title={url}
+                ellipsis
+                style={{ maxWidth: 150 }}
+              >
+                {url}
+              </Typography.Link>
+              <Button
+                aria-label={`Скопировать ссылку для ${employee.last_name} ${employee.first_name}`}
+                icon={<CopyOutlined />}
+                onClick={() => void copyInvite(url)}
+              />
+            </Space>
+          ) : (
             <Button
               aria-label={`Создать новую ссылку для ${employee.last_name} ${employee.first_name}`}
               icon={<ReloadOutlined />}
@@ -459,7 +465,7 @@ function EmployeesPage() {
             >
               Новая ссылка
             </Button>
-          </Space>
+          )
         ) : '—';
       },
     },
@@ -725,7 +731,7 @@ function EmployeesPage() {
         destroyOnHidden
       >
         {invite && (
-          <Space direction="vertical" style={{ width: '100%' }}>
+          <Space orientation="vertical" style={{ width: '100%' }}>
             <Typography.Text>
               Сотрудник {invite.employee.first_name} {invite.employee.last_name} зарегистрирован.
               Передайте ему ссылку для активации аккаунта.
