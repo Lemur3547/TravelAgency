@@ -545,12 +545,14 @@ class EmployeeDetails(BaseModel):
     def normalize_phone(cls, value: object) -> object:
         return _normalize_russian_phone(value)
 
-    @field_validator("login")
+    @field_validator("login", mode="before")
     @classmethod
-    def normalize_login(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9._-]{3,100}", value):
+    def validate_login(cls, value: object) -> str:
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[A-Za-z0-9._-]{3,100}", value
+        ):
             raise ValueError("Логин должен содержать 3-100 латинских букв, цифр, ., _ или -")
-        return value.lower()
+        return value
 
 
 class EmployeeRegistration(EmployeeDetails):

@@ -240,7 +240,6 @@ function EmployeesPage() {
 
   async function registerEmployee(values: EmployeeFormValues) {
     setSaving(true);
-    setError(null);
     const phoneDigits = values.phone.replace(/\D/g, '');
     const normalizedPhone = phoneDigits.startsWith('8')
       ? `+7${phoneDigits.slice(1)}`
@@ -253,7 +252,7 @@ function EmployeesPage() {
       first_name: values.first_name.trim(),
       father_name: values.father_name?.trim() || null,
       passport_number: values.passport_number.replace(/\D/g, ''),
-      login: values.login.trim().toLowerCase(),
+      login: values.login,
       email: values.email.trim(),
       phone: normalizedPhone,
     };
@@ -283,11 +282,15 @@ function EmployeesPage() {
       setReloadKey((key) => key + 1);
       messageApi.success('Сотрудник зарегистрирован');
     } catch (saveError) {
-      setError(
+      const errorMessage =
         saveError instanceof Error
           ? saveError.message
-          : 'Не удалось зарегистрировать сотрудника',
-      );
+          : 'Не удалось зарегистрировать сотрудника';
+      Modal.error({
+        title: 'Ошибка регистрации',
+        content: errorMessage,
+        style: {top: 400}
+      });
     } finally {
       setSaving(false);
     }

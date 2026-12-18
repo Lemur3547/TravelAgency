@@ -330,7 +330,7 @@ def login(
     _require_signed_out(request, db)
     employee = (
         db.query(models.Employee)
-        .filter(models.Employee.login == credentials.login.strip().lower())
+        .filter(models.Employee.login == credentials.login)
         .first()
     )
     valid_password = verify_password(
