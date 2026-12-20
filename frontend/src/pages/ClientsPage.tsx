@@ -223,6 +223,18 @@ function ClientsPage() {
         },
       );
       if (!response.ok) {
+        if (response.status === 409) {
+          const saveError = await getRequestError(
+            response,
+            'Данные клиента уже зарегистрированы',
+          );
+          Modal.error({
+            title: 'Ошибка',
+            content: saveError.message,
+            style: { top: 400 },
+          });
+          return;
+        }
         throw await getRequestError(
           response,
           `Не удалось ${selectedClient ? 'обновить' : 'создать'} клиента`,
