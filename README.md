@@ -62,6 +62,12 @@ Run `alembic upgrade head` from `backend/` to create the tours table. The
 operations. Tours reference a tour operator and a destination, and meal types
 are stored as a list of selected values.
 
+The tour list accepts `search` (tour, hotel, destination, country, or departure
+city), `destination_id`, `departure_city_id`, `min_price`, `max_price`, and
+`is_available` filters. Results can be sorted with `sort_by=date|price|title`
+and `sort_order=asc|desc`; for example,
+`/api/tours/?search=море&min_price=50000&sort_by=price&sort_order=asc`.
+
 `commission_percent` is the tour operator commission percentage of the client
 price. The API calculates and persists `agency_price` (client price minus the
 commission) and `agency_commission` (the commission amount) on create and update;
@@ -120,3 +126,29 @@ environments, `AUTH_COOKIE_SECURE=true` when serving over HTTPS, and
 the API generates a temporary process-local secret and all tokens become
 invalid after a restart. `AUTH_COOKIE_SAMESITE` accepts `lax`, `strict`, or
 `none`; `none` requires secure cookies.
+
+## Test data
+
+After configuring `backend/.env`, run the seeder from the repository root:
+
+```bash
+python backend/seed_data.py
+```
+
+The script applies Alembic migrations and creates the demo dataset in the
+configured database (or `backend/travel_agency.db` by default). It refuses to
+seed application tables that already contain data. To replace the existing
+dataset, pass `--reset`; this deletes rows from the application's data tables
+before inserting the test records. A different SQLAlchemy database URL can be
+selected with `--database-url` or `DATABASE_URL`.
+
+Client and non-director employee profiles are generated randomly on each run,
+including gender-matched Russian names, contact details, and passport data.
+Employee logins use a Latin surname and initials (for example, `Petrov.PP`),
+and their registration timestamps are randomized within the past three years.
+The Director is static and configured in `DIRECTOR_DATA` near the top of
+`backend/seed_data.py`; the login is derived from the configured name.
+
+The script resolves paths relative to itself, so it can also be called by its
+absolute path from another working directory. Operator brands and websites are
+real; their INNs and contact details are sample values for testing only.

@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   AutoComplete,
   Button,
   DatePicker,
+  Empty,
   Form,
+  type FormInstance,
   Input,
   InputNumber,
   Modal,
   Popconfirm,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Tag,
@@ -90,6 +93,26 @@ interface TourFormValues {
   commission_percent: number;
 }
 
+interface TourFilters {
+  search: string;
+  destinationId?: number;
+  departureCityId?: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+  availability: string;
+  sort: string;
+}
+
+interface TourFilterBarProps {
+  destinations: Destination[];
+  departureCities: DepartureCity[];
+  destinationsById: Map<number, Destination>;
+  destinationNames: Map<number, string>;
+  countries: Country[];
+  resultsCount: number;
+  onChange: (filters: TourFilters) => void;
+}
+
 const MEAL_TYPES = [
   'Завтрак',
   'Полупансион',
@@ -97,6 +120,14 @@ const MEAL_TYPES = [
   'Все включено',
   'Без питания',
 ];
+
+const EMPTY_TOUR_FILTERS: TourFilters = {
+  search: '',
+  minPrice: null,
+  maxPrice: null,
+  availability: 'all',
+  sort: 'date_asc',
+};
 
 function parseTour(value: unknown): TourRecord | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -238,17 +269,469 @@ function parseClientPrice(value: string): number {
   return Number(value.replace(',', '.'));
 }
 
+const TourFilterBar = memo(function TourFilterBar({
+  destinations,
+  departureCities,
+  destinationsById,
+  destinationNames,
+  countries,
+  resultsCount,
+  onChange,
+}: TourFilterBarProps) {
+  const [search, setSearch] = useState('');
+  const [destinationId, setDestinationId] = useState<number>();
+  const [destinationSearch, setDestinationSearch] = useState('');
+  const [destinationSearchActive, setDestinationSearchActive] = useState(false);
+  const [departureCityId, setDepartureCityId] = useState<number>();
+  const [departureCitySearch, setDepartureCitySearch] = useState('');
+  const [departureCitySearchActive, setDepartureCitySearchActive] = useState(false);
+  const [minPrice, setMinPrice] = useState<number | null>(null);
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const [availability, setAvailability] = useState('all');
+  const [sort, setSort] = useState('date_asc');
+
+  const countryNames = useMemo(
+    () => new Map(countries.map((country) => [country.id, country.name])),
+    [countries],
+  );
+  const destinationOptions = useMemo(
+    () =>
+      destinations.map((destination) => ({
+        value: String(destination.id),
+        label: destinationNames.get(destination.id) ?? destination.name,
+      })),
+    [destinationNames, destinations],
+  );
+  const departureCityOptions = useMemo(
+    () =>
+      departureCities.map((city) => ({
+        value: String(city.id),
+        label: city.name,
+      })),
+    [departureCities],
+  );
+  const filteredDestinationOptions = useMemo(() => {
+    const query = destinationSearch.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return destinationOptions.filter(({ value }) => {
+      const destination = destinationsById.get(Number(value));
+      if (!destination) return false;
+      const parent = destination.parent_id
+        ? destinationsById.get(destination.parent_id)
+        : undefined;
+      const country = countryNames.get(destination.country_id);
+      return [destination.name, parent?.name, country]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(query);
+    }).slice(0, 50);
+  }, [countryNames, destinationOptions, destinationSearch, destinationsById]);
+  const filteredDepartureCityOptions = useMemo(() => {
+    const query = departureCitySearch.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return departureCityOptions
+      .filter(({ label }) => label.toLocaleLowerCase().includes(query))
+      .slice(0, 50);
+  }, [departureCityOptions, departureCitySearch]);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      onChange({
+        search,
+        destinationId,
+        departureCityId,
+        minPrice,
+        maxPrice,
+        availability,
+        sort,
+      });
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [
+    availability,
+    departureCityId,
+    destinationId,
+    maxPrice,
+    minPrice,
+    onChange,
+    search,
+    sort,
+  ]);
+
+  function resetFilters() {
+    setSearch('');
+    setDestinationId(undefined);
+    setDestinationSearch('');
+    setDestinationSearchActive(false);
+    setDepartureCityId(undefined);
+    setDepartureCitySearch('');
+    setDepartureCitySearchActive(false);
+    setMinPrice(null);
+    setMaxPrice(null);
+    setAvailability('all');
+    setSort('date_asc');
+  }
+
+  return (
+    <Space
+      wrap
+      size={[12, 12]}
+      style={{
+        width: '100%',
+        padding: 16,
+        background: '#fff',
+        border: '1px solid #f0f0f0',
+        borderRadius: 8,
+      }}
+    >
+      <Input
+        allowClear
+        aria-label="Поиск тура"
+        placeholder="Тур, отель, направление или город"
+        maxLength={100}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        style={{ width: 280 }}
+      />
+      <AutoComplete
+        allowClear
+        aria-label="Направление"
+        value={destinationSearch}
+        open={destinationSearchActive && destinationSearch.trim().length > 0}
+        options={filteredDestinationOptions}
+        placeholder="Направление"
+        filterOption={false}
+        onChange={(value) => {
+          setDestinationSearch(value);
+          setDestinationSearchActive(true);
+          setDestinationId(undefined);
+        }}
+        onSelect={(value) => {
+          const destination = destinationsById.get(Number(value));
+          if (!destination) return;
+          setDestinationId(destination.id);
+          setDestinationSearch(destination.name);
+          setDestinationSearchActive(false);
+        }}
+        style={{ width: 220 }}
+      />
+      <AutoComplete
+        allowClear
+        aria-label="Город вылета"
+        value={departureCitySearch}
+        open={departureCitySearchActive && departureCitySearch.trim().length > 0}
+        options={filteredDepartureCityOptions}
+        placeholder="Город вылета"
+        filterOption={false}
+        onChange={(value) => {
+          setDepartureCitySearch(value);
+          setDepartureCitySearchActive(true);
+          setDepartureCityId(undefined);
+        }}
+        onSelect={(value) => {
+          const city = departureCities.find((item) => item.id === Number(value));
+          if (!city) return;
+          setDepartureCityId(city.id);
+          setDepartureCitySearch(city.name);
+          setDepartureCitySearchActive(false);
+        }}
+        style={{ width: 190 }}
+      />
+      <InputNumber
+        aria-label="Минимальная цена"
+        min={0}
+        placeholder="Цена от"
+        value={minPrice}
+        onChange={setMinPrice}
+        style={{ width: 130 }}
+      />
+      <InputNumber
+        aria-label="Максимальная цена"
+        min={0}
+        placeholder="Цена до"
+        value={maxPrice}
+        onChange={setMaxPrice}
+        style={{ width: 130 }}
+      />
+      <Select
+        aria-label="Наличие тура"
+        value={availability}
+        onChange={setAvailability}
+        options={[
+          { value: 'all', label: 'Любое наличие' },
+          { value: 'true', label: 'Только доступные' },
+          { value: 'false', label: 'Недоступные' },
+        ]}
+        style={{ width: 170 }}
+      />
+      <Select
+        aria-label="Сортировка туров"
+        value={sort}
+        onChange={setSort}
+        options={[
+          { value: 'date_asc', label: 'Сначала ближайшие' },
+          { value: 'date_desc', label: 'Сначала дальние' },
+          { value: 'price_asc', label: 'Сначала дешевле' },
+          { value: 'price_desc', label: 'Сначала дороже' },
+          { value: 'title_asc', label: 'По названию' },
+        ]}
+        style={{ width: 190 }}
+      />
+      <Button onClick={resetFilters}>Сбросить</Button>
+      <Typography.Text type="secondary">
+        Найдено: {resultsCount}
+      </Typography.Text>
+    </Space>
+  );
+});
+
+function TourPriceSummary({ form }: { form: FormInstance<TourFormValues> }) {
+  const clientPrice = parseClientPrice(Form.useWatch('client_price', form) ?? '');
+  const commissionPercent = Form.useWatch('commission_percent', form) ?? 0;
+  const agencyCommission = calculateCommission(clientPrice, commissionPercent);
+  const agencyPrice = Math.round((clientPrice - agencyCommission) * 100) / 100;
+
+  return (
+    <Alert
+      type="info"
+      showIcon
+      title={
+        <Space orientation="vertical" size={0}>
+          <span>Стоимость для агентства: {formatCurrency(agencyPrice)}</span>
+          <span>Комиссия турагентства: {formatCurrency(agencyCommission)}</span>
+        </Space>
+      }
+      style={{ marginBottom: 16 }}
+    />
+  );
+}
+
+interface TourReferenceFieldProps {
+  form: FormInstance<TourFormValues>;
+  destinations: Destination[];
+  destinationsById: Map<number, Destination>;
+  countryNames: Map<number, string>;
+  departureCities: DepartureCity[];
+}
+
+const TourDestinationField = memo(function TourDestinationField({
+  form,
+  destinations,
+  destinationsById,
+  countryNames,
+}: Pick<
+  TourReferenceFieldProps,
+  'form' | 'destinations' | 'destinationsById' | 'countryNames'
+>) {
+  const [search, setSearch] = useState(() => {
+    const destinationId = form.getFieldValue('destination_id');
+    return typeof destinationId === 'number'
+      ? destinationsById.get(destinationId)?.name ?? ''
+      : '';
+  });
+  const [searchActive, setSearchActive] = useState(false);
+  const options = useMemo(
+    () =>
+      destinations.map((destination) => {
+        const parent = destination.parent_id
+          ? destinationsById.get(destination.parent_id)
+          : undefined;
+        const country = countryNames.get(destination.country_id);
+        return {
+          value: String(destination.id),
+          label: (
+            <div style={{ lineHeight: 1.4 }}>
+              <div>{destination.name}</div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {[parent?.name, country].filter(Boolean).join(' · ')}
+              </Typography.Text>
+            </div>
+          ),
+        };
+      }),
+    [countryNames, destinations, destinationsById],
+  );
+  const filteredAutoCompleteOptions = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return options
+      .filter((option) => {
+        const destination = destinationsById.get(Number(option.value));
+        if (!destination) return false;
+        const parent = destination.parent_id
+          ? destinationsById.get(destination.parent_id)
+          : undefined;
+        return [
+          destination.name,
+          parent?.name,
+          countryNames.get(destination.country_id),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(query);
+      })
+      .slice(0, 50);
+  }, [countryNames, destinationsById, options, search]);
+
+  return (
+    <>
+      <Form.Item noStyle shouldUpdate>
+        {({ getFieldError }) => {
+          const errors = getFieldError('destination_id');
+          const destinationId = form.getFieldValue('destination_id') as
+            | number
+            | undefined;
+          const destination = destinationId
+            ? destinationsById.get(destinationId)
+            : undefined;
+          const parent = destination?.parent_id
+            ? destinationsById.get(destination.parent_id)
+            : undefined;
+          const context = [
+            parent?.name,
+            destination ? countryNames.get(destination.country_id) : undefined,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <Form.Item
+              label="Направление"
+              required
+              validateStatus={errors.length ? 'error' : undefined}
+              help={errors[0]}
+            >
+              <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                <AutoComplete
+                  value={search}
+                  open={searchActive && search.trim().length > 0}
+                  options={filteredAutoCompleteOptions}
+                  placeholder="Начните вводить название направления"
+                  filterOption={false}
+                  onChange={(value) => {
+                    setSearch(value);
+                    setSearchActive(true);
+                    form.setFields([
+                      { name: 'destination_id', value: undefined, errors: [] },
+                    ]);
+                  }}
+                  onSelect={(value) => {
+                    const selected = destinationsById.get(Number(value));
+                    if (!selected) return;
+                    setSearch(selected.name);
+                    setSearchActive(false);
+                    form.setFieldsValue({ destination_id: selected.id });
+                  }}
+                />
+                {context && (
+                  <Typography.Text
+                    type="secondary"
+                    style={{ fontSize: 12, paddingInline: 11 }}
+                  >
+                    {context}
+                  </Typography.Text>
+                )}
+              </Space>
+            </Form.Item>
+          );
+        }}
+      </Form.Item>
+      <Form.Item
+        name="destination_id"
+        hidden
+        rules={[{ required: true, message: 'Выберите направление из списка' }]}
+      >
+        <Input />
+      </Form.Item>
+    </>
+  );
+});
+
+const TourDepartureCityField = memo(function TourDepartureCityField({
+  form,
+  departureCities,
+}: Pick<TourReferenceFieldProps, 'form' | 'departureCities'>) {
+  const [search, setSearch] = useState(() => {
+    const cityId = form.getFieldValue('departure_city_id');
+    return departureCities.find((city) => city.id === cityId)?.name ?? '';
+  });
+  const [searchActive, setSearchActive] = useState(false);
+  const options = useMemo(
+    () =>
+      departureCities.map((city) => ({
+        value: String(city.id),
+        label: city.name,
+      })),
+    [departureCities],
+  );
+  const filteredOptions = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return [];
+    return options
+      .filter((city) => city.label.toLocaleLowerCase().includes(query))
+      .slice(0, 50);
+  }, [options, search]);
+
+  return (
+    <>
+      <Form.Item noStyle shouldUpdate>
+        {({ getFieldError }) => {
+          const errors = getFieldError('departure_city_id');
+          return (
+            <Form.Item
+              label="Город вылета"
+              required
+              validateStatus={errors.length ? 'error' : undefined}
+              help={errors[0]}
+            >
+              <AutoComplete
+                value={search}
+                open={searchActive && search.trim().length > 0}
+                options={filteredOptions}
+                placeholder="Начните вводить город вылета"
+                filterOption={false}
+                onChange={(value) => {
+                  setSearch(value);
+                  setSearchActive(true);
+                  form.setFields([
+                    { name: 'departure_city_id', value: undefined, errors: [] },
+                  ]);
+                }}
+                onSelect={(value) => {
+                  const city = departureCities.find(
+                    (item) => item.id === Number(value),
+                  );
+                  if (!city) return;
+                  setSearch(city.name);
+                  setSearchActive(false);
+                  form.setFieldsValue({ departure_city_id: city.id });
+                }}
+              />
+            </Form.Item>
+          );
+        }}
+      </Form.Item>
+      <Form.Item
+        name="departure_city_id"
+        hidden
+        rules={[{ required: true, message: 'Выберите город вылета из списка' }]}
+      >
+        <Input />
+      </Form.Item>
+    </>
+  );
+});
+
 function ToursPage({ canManage = true }: { canManage?: boolean }) {
   const [tours, setTours] = useState<TourRecord[]>([]);
   const [operators, setOperators] = useState<TourOperator[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [departureCities, setDepartureCities] = useState<DepartureCity[]>([]);
-  const [destinationSearch, setDestinationSearch] = useState('');
-  const [destinationSearchActive, setDestinationSearchActive] = useState(false);
-  const [departureCitySearch, setDepartureCitySearch] = useState('');
-  const [departureCitySearchActive, setDepartureCitySearchActive] = useState(false);
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
+  const [filters, setFilters] = useState<TourFilters>(EMPTY_TOUR_FILTERS);
+  const [filterResetKey, setFilterResetKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -260,34 +743,25 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
     !!selectedTour && dayjs(selectedTour.start_date).isBefore(today, 'day');
   const [form] = Form.useForm<TourFormValues>();
   const [messageApi, contextHolder] = message.useMessage();
-  const clientPrice = parseClientPrice(Form.useWatch('client_price', form) ?? '');
-  const commissionPercent = Form.useWatch('commission_percent', form) ?? 0;
-  const agencyCommission = calculateCommission(clientPrice, commissionPercent);
-  const agencyPrice = Math.round((clientPrice - agencyCommission) * 100) / 100;
-
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadData() {
-      setLoading(true);
       setCatalogsLoaded(false);
       setError(null);
       try {
         const [
-          tourResponse,
           operatorResponse,
           countryResponse,
           destinationResponse,
           departureCityResponse,
         ] = await Promise.all([
-          apiFetch('/api/tours/', { signal: controller.signal }),
           apiFetch('/api/tour-operators/', { signal: controller.signal }),
           apiFetch('/api/countries', { signal: controller.signal }),
           apiFetch('/api/destinations', { signal: controller.signal }),
           apiFetch('/api/departures', { signal: controller.signal }),
         ]);
         if (
-          !tourResponse.ok ||
           !operatorResponse.ok ||
           !countryResponse.ok ||
           !destinationResponse.ok ||
@@ -297,22 +771,18 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
         }
 
         const [
-          tourData,
           operatorData,
           countryData,
           destinationData,
           departureCityData,
         ]: unknown[] =
           await Promise.all([
-            tourResponse.json(),
             operatorResponse.json(),
             countryResponse.json(),
             destinationResponse.json(),
             departureCityResponse.json(),
           ]);
-        const parsedTours = parseTourList(tourData);
         if (
-          !parsedTours ||
           !isOperatorList(operatorData) ||
           !isCountryList(countryData) ||
           !isDestinationList(destinationData) ||
@@ -320,7 +790,6 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
         ) {
           throw new Error('Сервер вернул данные в неожиданном формате');
         }
-        setTours(parsedTours);
         setOperators(operatorData);
         setCountries(countryData);
         setDestinations(destinationData);
@@ -333,14 +802,84 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
             ? loadError.message
             : 'Не удалось загрузить туры',
         );
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     void loadData();
     return () => controller.abort();
   }, [reloadKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      async function loadTours() {
+        setLoading(true);
+        setError(null);
+        try {
+          const separator = filters.sort.indexOf('_');
+          const sortBy = filters.sort.slice(0, separator);
+          const sortOrder = filters.sort.slice(separator + 1);
+          const params = new URLSearchParams({ sort_by: sortBy, sort_order: sortOrder });
+          if (filters.search.trim()) params.set('search', filters.search.trim());
+          if (filters.destinationId !== undefined) {
+            params.set('destination_id', String(filters.destinationId));
+          }
+          if (filters.departureCityId !== undefined) {
+            params.set('departure_city_id', String(filters.departureCityId));
+          }
+          if (filters.minPrice !== null) {
+            params.set('min_price', String(filters.minPrice));
+          }
+          if (filters.maxPrice !== null) {
+            params.set('max_price', String(filters.maxPrice));
+          }
+          if (filters.availability !== 'all') {
+            params.set('is_available', filters.availability);
+          }
+
+          const response = await apiFetch(`/api/tours/?${params}`, {
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            const errorData: unknown = await response.json();
+            const detail =
+              typeof errorData === 'object' &&
+              errorData !== null &&
+              'detail' in errorData &&
+              typeof errorData.detail === 'string'
+                ? errorData.detail
+                : `Не удалось загрузить туры (${response.status})`;
+            throw new Error(detail);
+          }
+          const data: unknown = await response.json();
+          const parsedTours = parseTourList(data);
+          if (!parsedTours) {
+            throw new Error('Сервер вернул данные в неожиданном формате');
+          }
+          setTours(parsedTours);
+        } catch (loadError) {
+          if (loadError instanceof Error && loadError.name === 'AbortError') return;
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : 'Не удалось загрузить туры',
+          );
+        } finally {
+          if (!controller.signal.aborted) setLoading(false);
+        }
+      }
+
+      void loadTours();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [
+    filters,
+    reloadKey,
+  ]);
 
   const operatorNames = useMemo(
     () => new Map(operators.map((operator) => [operator.id, operator.name])),
@@ -369,36 +908,6 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
       ),
     [countryNames, destinations, destinationsById],
   );
-  const destinationOptions = useMemo(
-    () => destinations.map((destination) => {
-      const parent = destination.parent_id
-        ? destinationsById.get(destination.parent_id)
-        : undefined;
-      const country = countryNames.get(destination.country_id);
-      const context = [parent?.name, country].filter(Boolean).join(' · ');
-      return {
-        value: String(destination.id),
-        label: (
-          <div style={{ lineHeight: 1.4 }}>
-            <div>{destination.name}</div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {context}
-            </Typography.Text>
-          </div>
-        ),
-      };
-    }),
-    [countryNames, destinations, destinationsById],
-  );
-  const departureCityOptions = useMemo(
-    () =>
-      departureCities.map((city) => ({
-        value: String(city.id),
-        label: city.name,
-      })),
-    [departureCities],
-  );
-
   async function openCreateModal() {
     if (!canManage) return;
     try {
@@ -413,10 +922,6 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
     }
     setSelectedTour(null);
     form.resetFields();
-    setDestinationSearch('');
-    setDestinationSearchActive(false);
-    setDepartureCitySearch('');
-    setDepartureCitySearchActive(false);
     form.setFieldsValue({ is_available: true, tourists: 2 });
     setModalOpen(true);
   }
@@ -434,12 +939,6 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
       return;
     }
     setSelectedTour(tour);
-    setDestinationSearch(
-      destinationsById.get(tour.destination_id)?.name ?? '',
-    );
-    setDestinationSearchActive(false);
-    setDepartureCitySearch(tour.departure_city);
-    setDepartureCitySearchActive(false);
     form.setFieldsValue({
       ...tour,
       client_price: String(tour.client_price).replace('.', ','),
@@ -625,6 +1124,80 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
   };
   if (canManage) columns.push(actionColumn);
 
+  const hasActiveFilters = Boolean(
+    filters.search.trim() ||
+      filters.destinationId !== undefined ||
+      filters.departureCityId !== undefined ||
+      filters.minPrice !== null ||
+      filters.maxPrice !== null ||
+      filters.availability !== 'all',
+  );
+  const canCreateTour =
+    canManage &&
+    catalogsLoaded &&
+    operators.length > 0 &&
+    destinations.length > 0 &&
+    departureCities.length > 0;
+  const resetFilters = () => {
+    setFilters(EMPTY_TOUR_FILTERS);
+    setFilterResetKey((key) => key + 1);
+  };
+  const emptyTableMessage = (
+    <div
+      style={{
+        padding: '32px 16px',
+        background: '#fafafa',
+        borderRadius: 12,
+      }}
+    >
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={
+          <Space direction="vertical" size={4}>
+            <Typography.Text strong style={{ fontSize: 16 }}>
+              {hasActiveFilters
+                ? 'По этим параметрам туры не найдены'
+                : 'В каталоге пока нет туров'}
+            </Typography.Text>
+            <Typography.Text type="secondary">
+              {hasActiveFilters
+                ? 'Измените запрос или уберите часть фильтров, чтобы увидеть больше предложений.'
+                : canManage
+                  ? 'Добавьте первый тур — он появится в каталоге и будет доступен для оформления.'
+                  : 'Новые предложения появятся здесь, когда менеджер добавит туры в каталог.'}
+            </Typography.Text>
+          </Space>
+        }
+      >
+        {hasActiveFilters ? (
+          <Button onClick={resetFilters}>Сбросить фильтры</Button>
+        ) : (
+          canCreateTour && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => void openCreateModal()}
+            >
+              Добавить первый тур
+            </Button>
+          )
+        )}
+      </Empty>
+    </div>
+  );
+  const tableEmptyMessage = loading ? (
+    <Space>
+      <Spin size="small" />
+      <Typography.Text type="secondary">Загрузка туров…</Typography.Text>
+    </Space>
+  ) : error ? (
+    <Typography.Text type="secondary">
+      Не удалось загрузить список туров.
+    </Typography.Text>
+  ) : (
+    emptyTableMessage
+  );
+
   return (
     <>
       {contextHolder}
@@ -695,6 +1268,16 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
             message="Сначала добавьте города вылета в справочник."
           />
         )}
+        <TourFilterBar
+          key={filterResetKey}
+          destinations={destinations}
+          departureCities={departureCities}
+          destinationsById={destinationsById}
+          destinationNames={destinationNames}
+          countries={countries}
+          resultsCount={tours.length}
+          onChange={setFilters}
+        />
         <Table<TourRecord>
           rowKey="id"
           columns={columns}
@@ -702,6 +1285,7 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
           loading={loading}
           scroll={{ x: 1800 }}
           pagination={{ pageSize: 10, showSizeChanger: true }}
+          locale={{ emptyText: tableEmptyMessage }}
         />
       </Space>
 
@@ -749,147 +1333,18 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
                 }))}
               />
             </Form.Item>
-            <Form.Item noStyle shouldUpdate>
-              {({ getFieldError }) => {
-                const errors = getFieldError('destination_id');
-                return (
-                  <Form.Item
-                    label="Направление"
-                    required
-                    validateStatus={errors.length ? 'error' : undefined}
-                    help={errors[0]}
-                  >
-                    <Space direction="vertical" size={2} style={{ width: '100%' }}>
-                      <AutoComplete
-                        value={destinationSearch}
-                        open={
-                          destinationSearchActive &&
-                          destinationSearch.trim().length > 0
-                        }
-                        options={
-                          destinationSearch.trim()
-                            ? destinationOptions
-                            : []
-                        }
-                        placeholder="Начните вводить название направления"
-                        filterOption={(input, option) => {
-                          const destination = destinationsById.get(
-                            Number(option?.value),
-                          );
-                          if (!destination) return false;
-                          const parent = destination.parent_id
-                            ? destinationsById.get(destination.parent_id)
-                            : undefined;
-                          const country = countryNames.get(destination.country_id);
-                          return [destination.name, parent?.name, country]
-                            .filter(Boolean)
-                            .join(' ')
-                            .toLocaleLowerCase()
-                            .includes(input.toLocaleLowerCase());
-                        }}
-                        onChange={(value) => {
-                          setDestinationSearch(value);
-                          setDestinationSearchActive(true);
-                          form.setFields([
-                            { name: 'destination_id', value: undefined, errors: [] },
-                          ]);
-                        }}
-                        onSelect={(value) => {
-                          const destination = destinationsById.get(Number(value));
-                          if (!destination) return;
-                          setDestinationSearch(destination.name);
-                          setDestinationSearchActive(false);
-                          form.setFieldsValue({ destination_id: destination.id });
-                        }}
-                      />
-                      {typeof form.getFieldValue('destination_id') === 'number' &&
-                        (() => {
-                          const destination = destinationsById.get(
-                            form.getFieldValue('destination_id'),
-                          );
-                          if (!destination) return null;
-                          const parent = destination.parent_id
-                            ? destinationsById.get(destination.parent_id)
-                            : undefined;
-                          const context = [
-                            parent?.name,
-                            countryNames.get(destination.country_id),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ');
-                          return (
-                            <Typography.Text
-                              type="secondary"
-                              style={{ fontSize: 12, paddingInline: 11 }}
-                            >
-                              {context}
-                            </Typography.Text>
-                          );
-                        })()}
-                    </Space>
-                  </Form.Item>
-                );
-              }}
-            </Form.Item>
-            <Form.Item
-              name="destination_id"
-              hidden
-              rules={[{ required: true, message: 'Выберите направление из списка' }]}
-            >
-              <Input />
-            </Form.Item>
-            <Form.Item
-              name="departure_city_id"
-              hidden
-              rules={[{ required: true, message: 'Выберите город вылета из списка' }]}
-            >
-              <Input />
-            </Form.Item>
-            <Form.Item noStyle shouldUpdate>
-              {({ getFieldError }) => {
-                const errors = getFieldError('departure_city_id');
-                return (
-                  <Form.Item
-                    label="Город вылета"
-                    required
-                    validateStatus={errors.length ? 'error' : undefined}
-                    help={errors[0]}
-                  >
-                    <AutoComplete
-                      value={departureCitySearch}
-                      open={
-                        departureCitySearchActive &&
-                        departureCitySearch.trim().length > 0
-                      }
-                      options={departureCityOptions}
-                      placeholder="Начните вводить город вылета"
-                      filterOption={(input, option) =>
-                        departureCities
-                          .find((city) => String(city.id) === option?.value)
-                          ?.name.toLocaleLowerCase()
-                          .includes(input.toLocaleLowerCase()) ?? false
-                      }
-                      onChange={(value) => {
-                        setDepartureCitySearch(value);
-                        setDepartureCitySearchActive(true);
-                        form.setFields([
-                          { name: 'departure_city_id', value: undefined, errors: [] },
-                        ]);
-                      }}
-                      onSelect={(value) => {
-                        const city = departureCities.find(
-                          (item) => item.id === Number(value),
-                        );
-                        if (!city) return;
-                        setDepartureCitySearch(city.name);
-                        setDepartureCitySearchActive(false);
-                        form.setFieldsValue({ departure_city_id: city.id });
-                      }}
-                    />
-                  </Form.Item>
-                );
-              }}
-            </Form.Item>
+            <TourDestinationField
+              key={`destination-${modalOpen}-${selectedTour?.id ?? 'new'}`}
+              form={form}
+              destinations={destinations}
+              destinationsById={destinationsById}
+              countryNames={countryNames}
+            />
+            <TourDepartureCityField
+              key={`departure-${modalOpen}-${selectedTour?.id ?? 'new'}`}
+              form={form}
+              departureCities={departureCities}
+            />
             <Form.Item
               name="hotel_name"
               label="Название отеля"
@@ -980,17 +1435,7 @@ function ToursPage({ canManage = true }: { canManage?: boolean }) {
             </Form.Item>
           </div>
 
-          <Alert
-            type="info"
-            showIcon
-            title={
-              <Space orientation="vertical" size={0}>
-                <span>Стоимость для агентства: {formatCurrency(agencyPrice)}</span>
-                <span>Комиссия турагентства: {formatCurrency(agencyCommission)}</span>
-              </Space>
-            }
-            style={{ marginBottom: 16 }}
-          />
+          <TourPriceSummary form={form} />
 
           <Form.Item
             name="description"

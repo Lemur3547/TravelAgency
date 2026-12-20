@@ -280,8 +280,60 @@ def _tour_prices(client_price: Decimal, commission_percent: Decimal) -> tuple[De
     return (client_price - commission).quantize(Decimal("0.01")), commission
 
 
-def get_tours(db: Session) -> List[models.Tour]:
-    return db.query(models.Tour).order_by(models.Tour.start_date, models.Tour.id).all()
+def get_tours(
+    db: Session,
+    search: Optional[str] = None,
+    destination_id: Optional[int] = None,
+    departure_city_id: Optional[int] = None,
+    min_price: Optional[Decimal] = None,
+    max_price: Optional[Decimal] = None,
+    is_available: Optional[bool] = None,
+    sort_by: str = "date",
+    sort_order: str = "asc",
+) -> List[models.Tour]:
+    query = (
+        db.query(models.Tour)
+        .join(models.Destination, models.Tour.destination_id == models.Destination.id)
+        .join(models.Country, models.Destination.country_id == models.Country.id)
+        .join(
+            models.DepartureCity,
+            models.Tour.departure_city_id == models.DepartureCity.id,
+        )
+    )
+
+    if search:
+        words = [word for word in search.split() if word]
+        for word in words:
+            pattern = f"%{word}%"
+            query = query.filter(
+                or_(
+                    models.Tour.title.ilike(pattern),
+                    models.Tour.hotel_name.ilike(pattern),
+                    models.Tour.description.ilike(pattern),
+                    models.Destination.name.ilike(pattern),
+                    models.Country.name.ilike(pattern),
+                    models.DepartureCity.name.ilike(pattern),
+                )
+            )
+    if destination_id is not None:
+        query = query.filter(models.Tour.destination_id == destination_id)
+    if departure_city_id is not None:
+        query = query.filter(models.Tour.departure_city_id == departure_city_id)
+    if min_price is not None:
+        query = query.filter(models.Tour.client_price >= min_price)
+    if max_price is not None:
+        query = query.filter(models.Tour.client_price <= max_price)
+    if is_available is not None:
+        query = query.filter(models.Tour.is_available == is_available)
+
+    sort_columns = {
+        "date": models.Tour.start_date,
+        "price": models.Tour.client_price,
+        "title": models.Tour.title,
+    }
+    sort_column = sort_columns[sort_by]
+    sort_column = sort_column.asc() if sort_order == "asc" else sort_column.desc()
+    return query.order_by(sort_column, models.Tour.id).all()
 
 
 def get_tour(db: Session, tour_id: int) -> Optional[models.Tour]:

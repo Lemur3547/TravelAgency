@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,8 +19,34 @@ router = APIRouter(
 
 
 @router.get("/", response_model=list[schemas.TourResponse])
-def read_tours(db: Session = Depends(get_db)):
-    return crud.get_tours(db)
+def read_tours(
+    search: str | None = Query(None, max_length=100),
+    destination_id: int | None = Query(None, gt=0),
+    departure_city_id: int | None = Query(None, gt=0),
+    min_price: Decimal | None = Query(None, ge=0),
+    max_price: Decimal | None = Query(None, ge=0),
+    is_available: bool | None = None,
+    sort_by: Literal["date", "price", "title"] = "date",
+    sort_order: Literal["asc", "desc"] = "asc",
+    db: Session = Depends(get_db),
+):
+    normalized_search = search.strip() if search and search.strip() else None
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Минимальная цена не может быть больше максимальной",
+        )
+    return crud.get_tours(
+        db,
+        search=normalized_search,
+        destination_id=destination_id,
+        departure_city_id=departure_city_id,
+        min_price=min_price,
+        max_price=max_price,
+        is_available=is_available,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
 
 
 @router.get("/{tour_id}", response_model=schemas.TourResponse)
