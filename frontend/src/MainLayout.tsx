@@ -116,28 +116,28 @@ function MainLayout({
       roles: ['client_manager', 'director'],
     },
     {
-      key: 'tour-operators',
-      icon: <GlobalOutlined />,
-      label: 'Туроператоры',
-      roles: ['product_manager', 'director'],
-    },
-    {
       key: 'requests',
       icon: <CompassOutlined />,
       label: 'Заявки',
       roles: ['client_manager', 'director'],
     },
     {
-      key: 'tours',
-      icon: <GlobalOutlined />,
-      label: 'Туры',
-      roles: ['client_manager', 'product_manager', 'director'],
-    },
-    {
       key: 'orders',
       icon: <ShoppingCartOutlined />,
       label: 'Заказы',
       roles: ['client_manager', 'director'],
+    },
+    {
+      key: 'tour-operators',
+      icon: <GlobalOutlined />,
+      label: 'Туроператоры',
+      roles: ['product_manager', 'director'],
+    },
+    {
+      key: 'tours',
+      icon: <GlobalOutlined />,
+      label: 'Туры',
+      roles: ['client_manager', 'product_manager', 'director'],
     },
     {
       key: 'employees',

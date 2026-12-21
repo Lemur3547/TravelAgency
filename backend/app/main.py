@@ -1,3 +1,8 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,12 +12,26 @@ from .routers.destinations import router as destinations_router
 from .routers.departures import router as departures_router
 from .routers.auth import router as auth_router
 from .routers.employees import router as employees_router
+from .database import SessionLocal
+from . import models
+from .reference_data import ensure_reference_data
 from .routers.orders import router as orders_router
 from .routers.tour_operators import router as tour_operators_router
 from .routers.tours import router as tours_router
 
 
-app = FastAPI(title="TravelAgency API", version="0.1.0")
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+    with SessionLocal.begin() as session:
+        ensure_reference_data(session, models)
+    yield
+
+
+app = FastAPI(title="TravelAgency API", version="0.1.0", lifespan=lifespan)
 
 origins = [
     "http://localhost:5173",  # Адрес вашего React-приложения на Vite

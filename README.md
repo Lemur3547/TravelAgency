@@ -17,7 +17,11 @@ alembic stamp 0001_initial_schema
 
 Set `DATABASE_URL` before either command to migrate a database other than
 `backend/travel_agency.db`. New databases are initialized by `alembic upgrade head`;
-the API does not create or alter tables at startup.
+the API also runs pending Alembic migrations at startup.
+
+At startup the API automatically adds the standard countries, their directions
+and the supported departure cities if they are missing. This fill is
+idempotent and does not remove records that were added manually.
 
 ## Backend environment
 
