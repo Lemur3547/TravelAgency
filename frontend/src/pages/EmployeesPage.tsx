@@ -95,6 +95,10 @@ function isEmployeeInvite(value: unknown): value is EmployeeInvite {
   );
 }
 
+function absoluteActivationUrl(url: string): string {
+  return new URL(url, window.location.origin).toString();
+}
+
 function isRole(value: unknown): value is EmployeeRole {
   if (typeof value !== 'object' || value === null) return false;
   const role = value as Record<string, unknown>;
@@ -519,7 +523,7 @@ function EmployeesPage() {
 
   async function copyInvite(url: string) {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(absoluteActivationUrl(url));
       messageApi.success('Ссылка скопирована');
     } catch {
       messageApi.error('Не удалось скопировать ссылку. Выделите ее и скопируйте вручную.');
@@ -564,21 +568,21 @@ function EmployeesPage() {
     {
       title: 'Ссылка-приглашение',
       key: 'activation_url',
-      width: 220,
+      width: 210,
       render: (_, employee) => {
         const url = activationUrls[employee.id];
         return !employee.is_activated && employee.has_invitation ? (
           url ? (
             <Space size="small">
               <Typography.Link
-                href={url}
+                href={absoluteActivationUrl(url)}
                 target="_blank"
                 rel="noreferrer"
-                title={url}
+                title={absoluteActivationUrl(url)}
                 ellipsis
                 style={{ maxWidth: 150 }}
               >
-                {url}
+                {absoluteActivationUrl(url)}
               </Typography.Link>
               <Button
                 aria-label={`Скопировать ссылку для ${employee.last_name} ${employee.first_name}`}
@@ -606,7 +610,7 @@ function EmployeesPage() {
     {
       title: 'Действия',
       key: 'actions',
-      width: 90,
+      width: 100,
       render: (_, employee) =>
         canBlockEmployee(employee) ? (
           <Dropdown
@@ -903,7 +907,11 @@ function EmployeesPage() {
               Сотрудник {invite.employee.first_name} {invite.employee.last_name} зарегистрирован.
               Передайте ему ссылку для активации аккаунта.
             </Typography.Text>
-            <Input readOnly value={invite.activation_url} onFocus={(event) => event.target.select()} />
+            <Input
+              readOnly
+              value={absoluteActivationUrl(invite.activation_url)}
+              onFocus={(event) => event.target.select()}
+            />
             <Typography.Text type="secondary">
               Ссылка не хранится в открытом виде. Если приглашение потеряется, создайте новую ссылку в списке сотрудников.
             </Typography.Text>

@@ -1,5 +1,4 @@
 import hashlib
-import os
 import secrets
 from urllib.parse import urlencode
 
@@ -25,11 +24,7 @@ _ROLE_HIERARCHY = {
 
 
 def _build_activation_url(invite_token: str) -> str:
-    activation_base_url = os.getenv(
-        "ACTIVATION_URL_BASE", "http://localhost:5173/activate"
-    ).rstrip("?&")
-    separator = "&" if "?" in activation_base_url else "?"
-    return f"{activation_base_url}{separator}{urlencode({'token': invite_token})}"
+    return f"/activate?{urlencode({'token': invite_token})}"
 
 
 @router.get("/employees", response_model=list[schemas.EmployeeResponse])

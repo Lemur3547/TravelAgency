@@ -121,11 +121,12 @@ Role access is enforced by the API and reflected in frontend navigation:
 - `director` has access to all application functions.
 
 Configure `AUTH_SECRET_KEY` with a persistent random secret in deployed
-environments, `AUTH_COOKIE_SECURE=true` when serving over HTTPS, and
-`ACTIVATION_URL_BASE` with the activation page URL. Without `AUTH_SECRET_KEY`,
-the API generates a temporary process-local secret and all tokens become
-invalid after a restart. `AUTH_COOKIE_SAMESITE` accepts `lax`, `strict`, or
-`none`; `none` requires secure cookies.
+environments and `AUTH_COOKIE_SECURE=true` when serving over HTTPS. Employee
+activation links use the frontend `/activate` route and are independent of the
+API domain. Without `AUTH_SECRET_KEY`, the API generates a temporary
+process-local secret and all tokens become invalid after a restart.
+`AUTH_COOKIE_SAMESITE` accepts `lax`, `strict`, or `none`; `none` requires
+secure cookies.
 
 ## Test data
 

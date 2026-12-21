@@ -17,7 +17,6 @@ app = FastAPI(title="TravelAgency API", version="0.1.0")
 origins = [
     "http://localhost:5173",  # Адрес вашего React-приложения на Vite
     "http://127.0.0.1:5173",  # Альтернативный локальный адрес
-    "https://humble-space-broccoli-9769vpppq7r929pg-5173.app.github.dev"
 ]
 
 app.add_middleware(
